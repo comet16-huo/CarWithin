@@ -4443,7 +4443,11 @@ extension ReceiverViewController {
             sections.append(SettingsSection([.note(labNote)]))
             sections.append(SettingsSection([
                 .action("查看回环实验日志", icon: ("doc.text.fill", .systemBlue)) { [unowned self] in
-                    (settingsNavigation ?? self).pushViewController(logPage(), animated: true)
+                    if let settingsNavigation {
+                        settingsNavigation.pushViewController(logPage(), animated: true)
+                    } else {
+                        present(UINavigationController(rootViewController: logPage()), animated: true)
+                    }
                 }
             ]))
             sections.append(SettingsSection([
