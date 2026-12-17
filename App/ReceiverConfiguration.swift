@@ -23,7 +23,17 @@ struct ReceiverConfiguration {
     /// 5=en0 fe80 with Wi-Fi group, 6=utun IPv4 omit, 7=utun IPv4 with Wi-Fi group,
     /// 8=bridge100/ap1 IPv4 omit, 9=bridge100/ap1 IPv4 with Wi-Fi group.
     var labMode = 0
-    var labOmitsWiFi: Bool { [1, 3, 4, 6, 8, 10, 11, 12, 14, 15, 16, 18, 19].contains(labMode) }
+    /// Loopback lab: accessory transport type override (2 = Wi-Fi accessory).
+    var labTransportType: UInt {
+        switch labMode {
+        case 20, 21, 22: return 8
+        case 23: return 1
+        case 24: return 3
+        case 25: return 0
+        default: return 2
+        }
+    }
+    var labOmitsWiFi: Bool { [1, 3, 4, 6, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25].contains(labMode) }
     var airPlayStreamID: UUID?
     var rightHandDrive = false
     var videoOutputPort: UInt16?
@@ -193,6 +203,9 @@ struct ReceiverConfiguration {
         case 16, 17: return labIPv4Address(interfacePrefix: "pdp_ip0")
         case 18: return labLinkLocalIPv6(interfacePrefix: "utun")
         case 19: return labLinkLocalIPv6(interfacePrefix: "llw")
+        case 20, 23, 24, 25: return "127.0.0.1"
+        case 21: return "fe80::1"
+        case 22: return labLinkLocalIPv6(interfacePrefix: "awdl")
         default: return nil
         }
     }
