@@ -98,7 +98,11 @@ final class SameDeviceProbe {
         receivedVideo = true
     }
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
-        let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
+        if configuration.labMode != 0 {
+            onLog?("回环实验 mode=\(configuration.labMode) 申报地址=\(configuration.address):\(configuration.port) Wi-Fi组=\(configuration.labOmitsWiFi ? "省略" : "携带 SSID=\(configuration.ssid) 信道=\(configuration.wifiChannel)")")
+        }
+        let wifi = configuration.labOmitsWiFi ? nil
+            : try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
         try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
     }

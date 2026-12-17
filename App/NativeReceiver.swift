@@ -515,7 +515,7 @@ final class NativeReceiver {
                     guard !self.usesKoveVideoLifecycle || (self.connections[id] === connection && self.sessions[id] === state) else { return }
                     switch update {
                     case .ready:
-                        self.log(CWL("收到控制连接"))
+                        self.log(CWL("收到控制连接") + " peer=\(state.peerAddress) local=\(connection.currentPath?.localEndpoint.map { "\($0)" } ?? "?")")
                         if configuration.usesLocalIOS16Compatibility, self.generation == generation {
                             self.reportStartupMilestone(.controlTCP)
                         }

@@ -1,0 +1,43 @@
+name: Build loopback lab IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [loopback-lab]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate project
+        run: python3 Tools/generate_project.py
+      - name: Build unsigned app
+        run: |
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO \
+            PRODUCT_BUNDLE_IDENTIFIER=com.hanlinzhou.SameDeviceCarPlayPoC \
+            -derivedDataPath build/lab
+      - name: Package IPA
+        run: |
+          APP=$(find build/lab/Build/Products -maxdepth 2 -name '*.app' -type d | head -n 1)
+          echo "APP=$APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry CarWithin-LoopbackLab-unsigned.ipa Payload
+          shasum -a 256 CarWithin-LoopbackLab-unsigned.ipa | tee CarWithin-LoopbackLab-unsigned.ipa.sha256
+          ls -lh CarWithin-LoopbackLab-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-LoopbackLab-unsigned-IPA
+          path: |
+            CarWithin-LoopbackLab-unsigned.ipa
+            CarWithin-LoopbackLab-unsigned.ipa.sha256
+          retention-days: 7

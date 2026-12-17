@@ -18,6 +18,12 @@ struct ReceiverConfiguration {
     var browserAudio = false
     var externalMapEnabled = false
     var usesLocalIOS16Compatibility = false
+    /// Loopback lab experiment (HUO fork): 0=normal, 1=127.0.0.1 omit Wi-Fi,
+    /// 2=127.0.0.1 with Wi-Fi group, 3=en0 fe80 omit, 4=en0 fe80%en0 omit,
+    /// 5=en0 fe80 with Wi-Fi group, 6=utun IPv4 omit, 7=utun IPv4 with Wi-Fi group,
+    /// 8=bridge100/ap1 IPv4 omit, 9=bridge100/ap1 IPv4 with Wi-Fi group.
+    var labMode = 0
+    var labOmitsWiFi: Bool { [1, 3, 4, 6, 8].contains(labMode) }
     var airPlayStreamID: UUID?
     var rightHandDrive = false
     var videoOutputPort: UInt16?
@@ -129,6 +135,60 @@ struct ReceiverConfiguration {
         localIPv4Addresses(interface: "en0").first
     }
 
+    /// Loopback lab: first IPv4 address on an interface whose name has the prefix.
+    static func labIPv4Address(interfacePrefix: String) -> String? {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return nil }
+        defer { freeifaddrs(first) }
+        var current = first
+        while let entry = current {
+            defer { current = entry.pointee.ifa_next }
+            let name = String(cString: entry.pointee.ifa_name)
+            guard name.hasPrefix(interfacePrefix),
+                  let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
+                  entry.pointee.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                return String(cString: host)
+            }
+        }
+        return nil
+    }
+
+    /// Loopback lab: en0 IPv6 link-local (fe80::) address, without scope suffix.
+    static func labEn0LinkLocalIPv6() -> String? {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return nil }
+        defer { freeifaddrs(first) }
+        var current = first
+        while let entry = current {
+            defer { current = entry.pointee.ifa_next }
+            let name = String(cString: entry.pointee.ifa_name)
+            guard name == "en0",
+                  let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET6),
+                  entry.pointee.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                let value = String(cString: host)
+                let bare = value.split(separator: "%").first.map(String.init) ?? value
+                if bare.lowercased().hasPrefix("fe80:") { return bare }
+            }
+        }
+        return nil
+    }
+
+    /// Loopback lab: resolve the advertised address for a lab mode, nil if unavailable.
+    static func labAddress(mode: Int) -> String? {
+        switch mode {
+        case 1, 2: return "127.0.0.1"
+        case 3, 5: return labEn0LinkLocalIPv6()
+        case 4: return labEn0LinkLocalIPv6().map { $0 + "%en0" }
+        case 6, 7: return labIPv4Address(interfacePrefix: "utun")
+        case 8, 9: return labIPv4Address(interfacePrefix: "bridge") ?? labIPv4Address(interfacePrefix: "ap")
+        default: return nil
+        }
+    }
+
     static func localIPv4Addresses(interface: String? = nil) -> [String] {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0 else { return [] }
@@ -164,12 +224,14 @@ struct ReceiverConfiguration {
     }
 
     func validate(requiresLocalAddress: Bool = true, requiresWiFiCredentials: Bool = true) throws {
-        var parsed = in_addr()
-        guard inet_pton(AF_INET, address, &parsed) == 1 else {
-            throw ConfigurationError(CWL("请选择有效的 IPv4 地址。"))
-        }
-        if requiresLocalAddress && !Self.localIPv4Addresses().contains(address) {
-            throw ConfigurationError(CWL("请选择属于本机当前网络连接的 IP 地址。"))
+        if labMode == 0 {
+            var parsed = in_addr()
+            guard inet_pton(AF_INET, address, &parsed) == 1 else {
+                throw ConfigurationError(CWL("请选择有效的 IPv4 地址。"))
+            }
+            if requiresLocalAddress && !Self.localIPv4Addresses().contains(address) {
+                throw ConfigurationError(CWL("请选择属于本机当前网络连接的 IP 地址。"))
+            }
         }
         // Fixed presets or a size that follows the head unit: even, within 320…3840 per side and
         // at most 4K in area; the requested CarPlay frame rate is 30–60 in steps of 5.

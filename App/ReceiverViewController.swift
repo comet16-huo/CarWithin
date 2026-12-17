@@ -35,6 +35,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var passwordLoadedForSSID: String?
     private let channelField = UITextField()
     private let openNetworkSwitch = UISwitch()
+    /// Loopback lab experiment mode (HUO fork), see ReceiverConfiguration.labMode.
+    private let labModeField = UITextField()
+    private var labMode: Int { Int(labModeField.text ?? "") ?? 0 }
     private enum SoundOutput: Int, CaseIterable {
         // Retain the persisted values so the existing Wi-Fi preference survives this change.
         case carWithin = 0, phone = 1, browser = 2
@@ -853,6 +856,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         openNetworkSwitch.isOn = selectedPreset?.isOpen ?? false
         channelField.keyboardType = .numberPad
         channelField.placeholder = CWL("默认 36，一般无需修改")
+        labModeField.keyboardType = .numberPad
+        labModeField.text = String(UserDefaults.standard.integer(forKey: "loopbackLabMode"))
+        labModeField.placeholder = "0=正常"
         bluetoothSetupSwitch.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         modeControl.selectedSegmentIndex = UIDevice.current.userInterfaceIdiom == .phone ? 1 : 0
         modeControl.isHidden = UIDevice.current.userInterfaceIdiom == .phone
@@ -2157,7 +2163,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         } catch { passwordStatus.text = CWL("无法删除 Wi-Fi 预设：{1}", [String(describing: error.localizedDescription)]) }
     }
     private func saveSettings(_ config: ReceiverConfiguration) -> Bool {
-        let saveWiFi = needsNetworkDetails
+        let saveWiFi = needsNetworkDetails && !config.labOmitsWiFi && !config.ssid.isEmpty
         do { if saveWiFi { try WiFiCredentials.save(config.password, for: config.ssid) } }
         catch { statusLabel.text = CWL("无法安全保存 Wi-Fi 密码，请重试。"); return false }
         if saveWiFi {
@@ -2350,7 +2356,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             outputPort = nil
             httpsPort = nil
         }
-        let requiresWiFiCredentials = needsNetworkDetails
+        let labOmitsWiFi = modeControl.selectedSegmentIndex == 1 && [1, 3, 4, 6, 8].contains(labMode)
+        let requiresWiFiCredentials = needsNetworkDetails && !labOmitsWiFi
         guard !requiresWiFiCredentials || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
             stopVehicleProjection()
             statusLabel.text = CWL("请输入 Wi-Fi 密码；开放网络请选择“无密码”。")
@@ -2381,7 +2388,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         if modeControl.selectedSegmentIndex == 1 {
             guard let identity else { return }
-            guard let address = localCarPlayAddress else {
+            let labAddress = labMode != 0 ? ReceiverConfiguration.labAddress(mode: labMode) : nil
+            if labMode != 0, labAddress == nil {
+                statusLabel.text = "回环实验 mode=\(labMode)：找不到对应接口地址（fe80 需开 Wi-Fi，utun 需开 VPN，bridge 需开个人热点）"
+                log(statusLabel.text ?? "")
+                return
+            }
+            guard let address = labAddress ?? localCarPlayAddress else {
                 let waitingForVehicle = beginVehicleProjection()
                 waitForLocalNetwork(waitingForVehicle: waitingForVehicle)
                 return
@@ -2396,6 +2409,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 instrumentSourceRecovery = nil
             }
             configureDisplay(&config)
+            config.labMode = labMode
+            if labMode != 0 { log("回环实验启动 mode=\(labMode) 地址=\(address) 当前Wi-Fi IP=\(ReceiverConfiguration.wifiIPv4Address() ?? "无")") }
             #if os(iOS) && !targetEnvironment(macCatalyst)
             if #unavailable(iOS 17.0) { config.usesLocalIOS16Compatibility = true }
             #endif
@@ -2450,7 +2465,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             receiver.start(configuration: config, identity: identity, preferredViewer: primaryViewer,
                            requestNinebotNavigation: requestNinebotNavigation)
             beginVehicleProjection()
-            watchStartupAddress(address)
+            if labMode == 0 { watchStartupAddress(address) }
             return
         }
         guard let identity else { return }
@@ -4410,11 +4425,18 @@ extension ReceiverViewController {
                 .field(CWL("Wi-Fi 名称"), ssidField),
                 .field(CWL("密码"), passwordField, placeholder: CWL("开放网络留空")),
                 .control(CWL("开放网络（无密码）"), openNetworkSwitch),
-                .field(CWL("兼容信道"), channelField, placeholder: "36")
+                .field(CWL("兼容信道"), channelField, placeholder: "36"),
+                .field("回环实验模式", labModeField, placeholder: "0=正常")
             ]
             var sections: [SettingsSection] = []
             if !current.isEmpty { sections.append(SettingsSection(current)) }
             sections.append(SettingsSection(footer: editingLockedFooter ?? CWL("返回自动保存。同名网络会更新原预设，兼容信道通常保持 36。"), fields))
+            let labNote = UILabel()
+            labNote.numberOfLines = 0
+            labNote.font = .preferredFont(forTextStyle: .footnote)
+            labNote.textColor = .secondaryLabel
+            labNote.text = "回环实验（仅本机 CarPlay + 本机显示）：0 正常；1=127.0.0.1 省略Wi-Fi组；2=127.0.0.1 带Wi-Fi组；3=en0 fe80 省略；4=en0 fe80%en0 省略；5=en0 fe80 带Wi-Fi组；6=utun 省略；7=utun 带Wi-Fi组；8=个人热点bridge 省略；9=个人热点bridge 带Wi-Fi组。带Wi-Fi组的模式用上面的名称/密码/信道。改完返回保存，再点启动。"
+            sections.append(SettingsSection([.note(labNote)]))
             if editable, passwordStatus.text?.isEmpty == false { sections.append(SettingsSection([.note(passwordStatus)])) }
             return sections
         }
@@ -4423,6 +4445,7 @@ extension ReceiverViewController {
             self.activeWiFiForm = nil
             self.awaitingNetworkPermission = false
             guard editable, !self.running, !self.waitingForNetwork else { return }
+            UserDefaults.standard.set(self.labMode, forKey: "loopbackLabMode")
             let hasName = !(self.ssidField.text ?? "").isEmpty
             if hasName, self.saveCurrentWiFiPreset() {
                 self.refreshNetworkSummary()
