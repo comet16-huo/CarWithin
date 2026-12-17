@@ -2357,7 +2357,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             outputPort = nil
             httpsPort = nil
         }
-        let labOmitsWiFi = modeControl.selectedSegmentIndex == 1 && [1, 3, 4, 6, 8].contains(labMode)
+        let labOmitsWiFi = modeControl.selectedSegmentIndex == 1 && [1, 3, 4, 6, 8, 10, 11, 12].contains(labMode)
         let requiresWiFiCredentials = needsNetworkDetails && !labOmitsWiFi
         guard !requiresWiFiCredentials || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
             stopVehicleProjection()
@@ -2390,6 +2390,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if modeControl.selectedSegmentIndex == 1 {
             guard let identity else { return }
             let labAddress = labMode != 0 ? ReceiverConfiguration.labAddress(mode: labMode) : nil
+            if labMode != 0 {
+                log("回环实验接口表：\(ReceiverConfiguration.labInterfaceDump())")
+            }
             if labMode != 0, labAddress == nil {
                 statusLabel.text = "回环实验 mode=\(labMode)：找不到对应接口地址（fe80 需开 Wi-Fi，utun 需开 VPN，bridge 需开个人热点）"
                 log(statusLabel.text ?? "")
@@ -4438,6 +4441,11 @@ extension ReceiverViewController {
             labNote.textColor = .secondaryLabel
             labNote.text = "回环实验（仅本机 CarPlay + 本机显示）：0 正常；1=127.0.0.1 省略Wi-Fi组；2=127.0.0.1 带Wi-Fi组；3=en0 fe80 省略；4=en0 fe80%en0 省略；5=en0 fe80 带Wi-Fi组；6=utun 省略；7=utun 带Wi-Fi组；8=个人热点bridge 省略；9=个人热点bridge 带Wi-Fi组。带Wi-Fi组的模式用上面的名称/密码/信道。改完返回保存，再点启动。"
             sections.append(SettingsSection([.note(labNote)]))
+            sections.append(SettingsSection([
+                .action("查看回环实验日志", icon: ("doc.text.fill", .systemBlue)) { [unowned self] in
+                    (settingsNavigation ?? self).pushViewController(logPage(), animated: true)
+                }
+            ]))
             sections.append(SettingsSection([
                 .action("导入 MFi 身份（选官方 CarWithin IPA）", icon: ("key.fill", .systemOrange)) { [unowned self] in
                     let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)

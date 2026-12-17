@@ -23,7 +23,7 @@ struct ReceiverConfiguration {
     /// 5=en0 fe80 with Wi-Fi group, 6=utun IPv4 omit, 7=utun IPv4 with Wi-Fi group,
     /// 8=bridge100/ap1 IPv4 omit, 9=bridge100/ap1 IPv4 with Wi-Fi group.
     var labMode = 0
-    var labOmitsWiFi: Bool { [1, 3, 4, 6, 8].contains(labMode) }
+    var labOmitsWiFi: Bool { [1, 3, 4, 6, 8, 10, 11, 12].contains(labMode) }
     var airPlayStreamID: UUID?
     var rightHandDrive = false
     var videoOutputPort: UInt16?
@@ -185,8 +185,32 @@ struct ReceiverConfiguration {
         case 4: return labEn0LinkLocalIPv6().map { $0 + "%en0" }
         case 6, 7: return labIPv4Address(interfacePrefix: "utun")
         case 8, 9: return labIPv4Address(interfacePrefix: "bridge") ?? labIPv4Address(interfacePrefix: "ap")
+        case 10: return "fe80::1"
+        case 11: return "fe80::1%en0"
+        case 12, 13: return "::1"
         default: return nil
         }
+    }
+
+    /// Loopback lab: dump every interface address for the log.
+    static func labInterfaceDump() -> String {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return "getifaddrs 失败" }
+        defer { freeifaddrs(first) }
+        var lines: [String] = []
+        var current = first
+        while let entry = current {
+            defer { current = entry.pointee.ifa_next }
+            guard let address = entry.pointee.ifa_addr,
+                  address.pointee.sa_family == UInt8(AF_INET) || address.pointee.sa_family == UInt8(AF_INET6) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                let name = String(cString: entry.pointee.ifa_name)
+                let up = entry.pointee.ifa_flags & UInt32(IFF_UP) != 0
+                lines.append("\(name)=\(String(cString: host))\(up ? "" : "(down)")")
+            }
+        }
+        return lines.joined(separator: " ")
     }
 
     static func localIPv4Addresses(interface: String? = nil) -> [String] {
