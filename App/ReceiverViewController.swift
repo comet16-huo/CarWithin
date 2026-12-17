@@ -2357,7 +2357,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             outputPort = nil
             httpsPort = nil
         }
-        let labOmitsWiFi = modeControl.selectedSegmentIndex == 1 && [1, 3, 4, 6, 8, 10, 11, 12].contains(labMode)
+        let labOmitsWiFi = modeControl.selectedSegmentIndex == 1 && [1, 3, 4, 6, 8, 10, 11, 12, 14, 15, 16, 18, 19].contains(labMode)
         let requiresWiFiCredentials = needsNetworkDetails && !labOmitsWiFi
         guard !requiresWiFiCredentials || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
             stopVehicleProjection()

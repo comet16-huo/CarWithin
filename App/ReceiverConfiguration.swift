@@ -23,7 +23,7 @@ struct ReceiverConfiguration {
     /// 5=en0 fe80 with Wi-Fi group, 6=utun IPv4 omit, 7=utun IPv4 with Wi-Fi group,
     /// 8=bridge100/ap1 IPv4 omit, 9=bridge100/ap1 IPv4 with Wi-Fi group.
     var labMode = 0
-    var labOmitsWiFi: Bool { [1, 3, 4, 6, 8, 10, 11, 12].contains(labMode) }
+    var labOmitsWiFi: Bool { [1, 3, 4, 6, 8, 10, 11, 12, 14, 15, 16, 18, 19].contains(labMode) }
     var airPlayStreamID: UUID?
     var rightHandDrive = false
     var videoOutputPort: UInt16?
@@ -155,8 +155,8 @@ struct ReceiverConfiguration {
         return nil
     }
 
-    /// Loopback lab: en0 IPv6 link-local (fe80::) address, without scope suffix.
-    static func labEn0LinkLocalIPv6() -> String? {
+    /// Loopback lab: IPv6 link-local (fe80::) address on an interface, without scope suffix.
+    static func labLinkLocalIPv6(interfacePrefix: String) -> String? {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0 else { return nil }
         defer { freeifaddrs(first) }
@@ -164,7 +164,7 @@ struct ReceiverConfiguration {
         while let entry = current {
             defer { current = entry.pointee.ifa_next }
             let name = String(cString: entry.pointee.ifa_name)
-            guard name == "en0",
+            guard name.hasPrefix(interfacePrefix),
                   let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET6),
                   entry.pointee.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
@@ -181,13 +181,18 @@ struct ReceiverConfiguration {
     static func labAddress(mode: Int) -> String? {
         switch mode {
         case 1, 2: return "127.0.0.1"
-        case 3, 5: return labEn0LinkLocalIPv6()
-        case 4: return labEn0LinkLocalIPv6().map { $0 + "%en0" }
+        case 3, 5: return labLinkLocalIPv6(interfacePrefix: "en0")
+        case 4: return labLinkLocalIPv6(interfacePrefix: "en0").map { $0 + "%en0" }
         case 6, 7: return labIPv4Address(interfacePrefix: "utun")
         case 8, 9: return labIPv4Address(interfacePrefix: "bridge") ?? labIPv4Address(interfacePrefix: "ap")
         case 10: return "fe80::1"
         case 11: return "fe80::1%en0"
         case 12, 13: return "::1"
+        case 14: return labLinkLocalIPv6(interfacePrefix: "awdl")
+        case 15: return labLinkLocalIPv6(interfacePrefix: "awdl").map { $0 + "%awdl0" }
+        case 16, 17: return labIPv4Address(interfacePrefix: "pdp_ip0")
+        case 18: return labLinkLocalIPv6(interfacePrefix: "utun")
+        case 19: return labLinkLocalIPv6(interfacePrefix: "llw")
         default: return nil
         }
     }
