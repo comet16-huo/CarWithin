@@ -547,6 +547,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private static let vehiclePresetCheckDatesKey = "vehiclePresetCheckDates"
     private var vehiclePresets: [VehiclePresetStore.Entry] = []
     private var vehiclePresetPicker: UIDocumentPickerViewController?
+    private var labIdentityPicker: UIDocumentPickerViewController?
     private var importedVehicle: VehiclePreset? {
         let index = headUnitOutput.selectedSegmentIndex - HeadUnitOutput.menuOrder.count
         return vehiclePresets.indices.contains(index) ? vehiclePresets[index].preset : nil
@@ -4437,6 +4438,15 @@ extension ReceiverViewController {
             labNote.textColor = .secondaryLabel
             labNote.text = "回环实验（仅本机 CarPlay + 本机显示）：0 正常；1=127.0.0.1 省略Wi-Fi组；2=127.0.0.1 带Wi-Fi组；3=en0 fe80 省略；4=en0 fe80%en0 省略；5=en0 fe80 带Wi-Fi组；6=utun 省略；7=utun 带Wi-Fi组；8=个人热点bridge 省略；9=个人热点bridge 带Wi-Fi组。带Wi-Fi组的模式用上面的名称/密码/信道。改完返回保存，再点启动。"
             sections.append(SettingsSection([.note(labNote)]))
+            sections.append(SettingsSection([
+                .action("导入 MFi 身份（选官方 CarWithin IPA）", icon: ("key.fill", .systemOrange)) { [unowned self] in
+                    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+                    picker.allowsMultipleSelection = true
+                    picker.delegate = self
+                    labIdentityPicker = picker
+                    (settingsNavigation ?? self).present(picker, animated: true)
+                }
+            ]))
             if editable, passwordStatus.text?.isEmpty == false { sections.append(SettingsSection([.note(passwordStatus)])) }
             return sections
         }
@@ -5547,6 +5557,28 @@ extension ReceiverViewController {
 
 extension ReceiverViewController: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if controller === labIdentityPicker {
+            labIdentityPicker = nil
+            let importIdentity: () -> Void = { [weak self] in
+                guard let self else { return }
+                do {
+                    identity = try LoopbackLabIdentityImport.importIdentity(from: urls)
+                    startButton.isEnabled = true
+                    statusLabel.text = CWL("可以开始连接")
+                    log("MFi 身份导入成功，已保存到本机 Keychain")
+                    alert("导入成功", "MFi 身份已保存到本机 Keychain，现在可以启动 CarPlay。")
+                } catch {
+                    log("MFi 身份导入失败：\(error.localizedDescription)")
+                    alert("导入失败", error.localizedDescription)
+                }
+            }
+            if controller.presentingViewController != nil {
+                controller.dismiss(animated: true, completion: importIdentity)
+            } else {
+                DispatchQueue.main.async(execute: importIdentity)
+            }
+            return
+        }
         if controller === vehiclePresetPicker {
             vehiclePresetPicker = nil
             guard let url = urls.first else { return }
